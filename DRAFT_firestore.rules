@@ -1,0 +1,747 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================
+    // Global Helpers (Evaluation order: Auth -> Static -> DB)
+    // =========================================================
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
+    function isValidId(id) { return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'nourdjef5@gmail.com';
+    }
+    function userDocPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function userRole() { return get(userDocPath()).data.role; }
+    function isActiveUserDoc() {
+      return exists(userDocPath()) && get(userDocPath()).data.active == true;
+    }
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+        || (isVerified() && isActiveUserDoc() && userRole() == 'admin');
+    }
+    function isManager() {
+      return isAdmin() || (isVerified() && isActiveUserDoc() && userRole() == 'chef_bureau');
+    }
+    function isFirmMember() {
+      return isAdmin() || (isVerified() && isActiveUserDoc());
+    }
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+    function isCabinetMain(d) {
+      return d.cabinetId == 'main';
+    }
+    function optStr(d, f, m) {
+      return !(f in d) || (d[f] is string && d[f].size() <= m);
+    }
+    function optNum(d, f) {
+      return !(f in d) || (d[f] is number);
+    }
+    function optInt(d, f) {
+      return !(f in d) || (d[f] is int);
+    }
+    function optBool(d, f) {
+      return !(f in d) || (d[f] is bool);
+    }
+    function immutableCreateMeta(d) {
+      return d.cabinetId == 'main'
+        && d.createdBy == request.auth.uid
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+    function immutableUpdateMeta(d, ex) {
+      return d.cabinetId == ex.cabinetId
+        && d.createdBy == ex.createdBy
+        && d.createdAt == ex.createdAt
+        && d.updatedAt == request.time;
+    }
+    function existsClient(id) {
+      return isValidId(id) && exists(/databases/$(database)/documents/clients/$(id));
+    }
+    function existsEntreprise(id) {
+      return isValidId(id) && exists(/databases/$(database)/documents/entreprises/$(id));
+    }
+
+    // =========================================================
+    // Validation Blueprints
+    // =========================================================
+    function isValidUserProfile(d) {
+      return d.uid is string && isValidId(d.uid)
+        && isCabinetMain(d)
+        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 120
+        && optStr(d, 'displayNameAr', 120)
+        && d.role in ['admin', 'chef_bureau', 'comptable', 'secretariat']
+        && optStr(d, 'jobTitle', 100)
+        && optStr(d, 'initials', 6)
+        && d.active is bool
+        && d.lang in ['fr', 'ar']
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(d) {
+      return d.uid is string && isValidId(d.uid)
+        && d.email is string && d.email.size() >= 3 && d.email.size() <= 200
+        && optStr(d, 'phone', 40)
+        && optStr(d, 'address', 300)
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidCabinetSettings(d) {
+      return isCabinetMain(d)
+        && d.nomFr is string && d.nomFr.size() >= 1 && d.nomFr.size() <= 160
+        && d.nomAr is string && d.nomAr.size() >= 1 && d.nomAr.size() <= 160
+        && optStr(d, 'adresseFr', 300)
+        && optStr(d, 'adresseAr', 300)
+        && optStr(d, 'telephone', 40)
+        && optStr(d, 'email', 160)
+        && optStr(d, 'nif', 30)
+        && optStr(d, 'nis', 30)
+        && optStr(d, 'rc', 40)
+        && optStr(d, 'ai', 30)
+        && d.tvaDefaut is number && d.tvaDefaut >= 0 && d.tvaDefaut <= 100
+        && d.prefixeFacture is string && d.prefixeFacture.size() >= 1 && d.prefixeFacture.size() <= 20
+        && optStr(d, 'prefixeDevis', 20)
+        && optStr(d, 'prefixeAvoir', 20)
+        && d.prochainNumFacture is int && d.prochainNumFacture >= 1
+        && d.exerciceActif is string && d.exerciceActif.size() == 4
+        && optStr(d, 'rib', 60)
+        && optBool(d, 'demoSeeded')
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidClient(d) {
+      return isCabinetMain(d)
+        && d.code is string && d.code.size() >= 1 && d.code.size() <= 32
+        && d.type in ['physique', 'morale']
+        && d.nom is string && d.nom.size() >= 1 && d.nom.size() <= 160
+        && optStr(d, 'nomAr', 160)
+        && optStr(d, 'nomCommercial', 160)
+        && optStr(d, 'adresse', 300)
+        && optStr(d, 'wilaya', 80)
+        && optStr(d, 'telephone', 40)
+        && optStr(d, 'email', 160)
+        && optStr(d, 'representant', 140)
+        && d.statut in ['prospect', 'actif', 'suspendu', 'archive']
+        && optStr(d, 'observations', 1200)
+        && d.createdBy is string && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidClientEvent(d) {
+      return isCabinetMain(d)
+        && d.clientId is string && isValidId(d.clientId)
+        && d.type in ['appel', 'rdv', 'demande_doc', 'reclamation', 'relance', 'courrier', 'note']
+        && d.titre is string && d.titre.size() >= 1 && d.titre.size() <= 200
+        && optStr(d, 'details', 1500)
+        && d.date is string && d.date.size() <= 30
+        && optStr(d, 'auteurNom', 120)
+        && d.createdBy is string && d.createdBy.size() <= 128
+        && d.createdAt is timestamp;
+    }
+
+    function isValidEntreprise(d) {
+      return isCabinetMain(d)
+        && d.clientId is string && isValidId(d.clientId)
+        && d.raisonSociale is string && d.raisonSociale.size() >= 1 && d.raisonSociale.size() <= 180
+        && optStr(d, 'raisonSocialeAr', 180)
+        && d.formeJuridique in ['EURL', 'SARL', 'SPA', 'SNC', 'PP', 'AE', 'AUTRE']
+        && optStr(d, 'nomCommercial', 160)
+        && optStr(d, 'nif', 30)
+        && optStr(d, 'nis', 30)
+        && optStr(d, 'rc', 40)
+        && optStr(d, 'ai', 30)
+        && optStr(d, 'adresseSiege', 300)
+        && optStr(d, 'wilaya', 80)
+        && optStr(d, 'activite', 200)
+        && optStr(d, 'codeActivite', 30)
+        && d.regimeFiscal in ['reel', 'ifu', 'simplifie', 'non_soumis']
+        && optStr(d, 'numCnas', 40)
+        && optStr(d, 'numCasnos', 40)
+        && optInt(d, 'effectif')
+        && optStr(d, 'dateDebutActivite', 20)
+        && optStr(d, 'dateCloture', 20)
+        && optStr(d, 'representant', 140)
+        && optStr(d, 'telephone', 40)
+        && d.statut in ['active', 'en_creation', 'en_sommeil', 'radiee']
+        && optStr(d, 'responsableId', 128)
+        && d.createdBy is string && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidDossier(d) {
+      return isCabinetMain(d)
+        && d.reference is string && d.reference.size() >= 1 && d.reference.size() <= 40
+        && optStr(d, 'clientId', 128)
+        && d.entrepriseId is string && isValidId(d.entrepriseId)
+        && d.type in ['comptable', 'fiscal', 'social', 'juridique', 'specifique']
+        && d.exercice is string && d.exercice.size() >= 4 && d.exercice.size() <= 10
+        && optStr(d, 'libelle', 180)
+        && optStr(d, 'responsableId', 128)
+        && optStr(d, 'responsableNom', 120)
+        && d.statut in ['ouvert', 'en_cours', 'cloture', 'archive']
+        && optStr(d, 'notes', 1200)
+        && d.createdBy is string && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidExercice(d) {
+      return isCabinetMain(d)
+        && d.annee is string && d.annee.size() == 4
+        && d.dateDebut is string && d.dateDebut.size() <= 20
+        && d.dateFin is string && d.dateFin.size() <= 20
+        && d.statut in ['ouvert', 'cloture']
+        && d.createdBy is string && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidContrat(d) {
+      return isCabinetMain(d)
+        && d.reference is string && d.reference.size() >= 1 && d.reference.size() <= 40
+        && d.clientId is string && isValidId(d.clientId)
+        && d.entrepriseId is string && isValidId(d.entrepriseId)
+        && d.dateDebut is string && d.dateDebut.size() <= 20
+        && optStr(d, 'dateFin', 20)
+        && d.periodicite in ['mensuelle', 'trimestrielle', 'annuelle', 'prestation', 'forfait']
+        && d.honorairesHT is number && d.honorairesHT >= 0
+        && optNum(d, 'tvaTaux')
+        && optStr(d, 'modalitesPaiement', 200)
+        && d.prestations is list && d.prestations.size() <= 30
+        && (d.prestations.size() == 0 || d.prestations[0] is string)
+        && d.statut in ['actif', 'suspendu', 'termine', 'resilie']
+        && optStr(d, 'notes', 1000)
+        && d.createdBy is string && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidModeleTache(d) {
+      return isCabinetMain(d)
+        && d.code is string && d.code.size() >= 1 && d.code.size() <= 30
+        && d.titreFr is string && d.titreFr.size() >= 1 && d.titreFr.size() <= 160
+        && d.titreAr is string && d.titreAr.size() >= 1 && d.titreAr.size() <= 160
+        && d.typeTravail in ['G50', 'TVA', 'IBS', 'IRG', 'IFU', 'CNAS', 'CASNOS', 'DAS', 'BILAN', 'PAIE', 'COMPTA', 'JURIDIQUE', 'AUTRE']
+        && d.categorie in ['fiscal', 'social', 'comptable', 'juridique', 'administratif']
+        && d.periodicite in ['mensuelle', 'trimestrielle', 'annuelle', 'ponctuelle']
+        && d.jourEcheance is int && d.jourEcheance >= 1 && d.jourEcheance <= 31
+        && optStr(d, 'regimeApplicable', 20)
+        && d.actif is bool
+        && d.createdBy is string && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidTache(d) {
+      return isCabinetMain(d)
+        && d.reference is string && d.reference.size() >= 1 && d.reference.size() <= 40
+        && d.entrepriseId is string && isValidId(d.entrepriseId)
+        && optStr(d, 'dossierId', 128)
+        && optStr(d, 'contratId', 128)
+        && d.titre is string && d.titre.size() >= 1 && d.titre.size() <= 200
+        && d.typeTravail in ['G50', 'TVA', 'IBS', 'IRG', 'IFU', 'CNAS', 'CASNOS', 'DAS', 'BILAN', 'PAIE', 'COMPTA', 'JURIDIQUE', 'RELANCE', 'DOCUMENTS', 'AUTRE']
+        && d.categorie in ['fiscal', 'social', 'comptable', 'juridique', 'administratif']
+        && d.periode is string && d.periode.size() >= 1 && d.periode.size() <= 30
+        && d.dateLimite is string && d.dateLimite.size() >= 1 && d.dateLimite.size() <= 20
+        && optStr(d, 'assigneeId', 128)
+        && optStr(d, 'assigneeNom', 120)
+        && d.priorite in ['basse', 'normale', 'haute', 'urgente']
+        && d.statut in ['a_faire', 'en_cours', 'en_attente', 'a_valider', 'a_corriger', 'validee', 'annulee']
+        && d.origine in ['manuelle', 'automatique']
+        && optStr(d, 'observations', 2000)
+        && optStr(d, 'commentaireValidation', 1000)
+        && optStr(d, 'submittedAt', 30)
+        && optStr(d, 'validatedBy', 128)
+        && optStr(d, 'validatedByNom', 120)
+        && optStr(d, 'validatedAt', 30)
+        && optNum(d, 'montantDeclaration')
+        && d.createdBy is string && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidPieceAttendue(d) {
+      return isCabinetMain(d)
+        && d.entrepriseId is string && isValidId(d.entrepriseId)
+        && optStr(d, 'dossierId', 128)
+        && d.periode is string && d.periode.size() >= 1 && d.periode.size() <= 30
+        && d.categorie in ['factures_achat', 'factures_vente', 'releves_bancaires', 'justificatifs', 'social', 'fiscal', 'administratif']
+        && d.libelle is string && d.libelle.size() >= 1 && d.libelle.size() <= 200
+        && d.statut in ['manquant', 'incomplet', 'a_verifier', 'recu']
+        && optStr(d, 'dateReception', 20)
+        && optStr(d, 'recuParNom', 120)
+        && d.relancesCount is int && d.relancesCount >= 0
+        && optStr(d, 'derniereRelance', 20)
+        && optStr(d, 'notes', 800)
+        && d.createdBy is string && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidDocument(d) {
+      return isCabinetMain(d)
+        && optStr(d, 'clientId', 128)
+        && d.entrepriseId is string && isValidId(d.entrepriseId)
+        && optStr(d, 'dossierId', 128)
+        && d.exercice is string && d.exercice.size() >= 4 && d.exercice.size() <= 10
+        && optStr(d, 'periode', 30)
+        && d.categorie in ['comptable', 'fiscal', 'social', 'juridique', 'contrat', 'facture', 'administratif', 'autre']
+        && d.nom is string && d.nom.size() >= 1 && d.nom.size() <= 200
+        && d.nomFichier is string && d.nomFichier.size() >= 1 && d.nomFichier.size() <= 200
+        && optStr(d, 'mimeType', 120)
+        && d.tailleOctets is int && d.tailleOctets >= 0 && d.tailleOctets <= 52428800
+        && d.version is int && d.version >= 1
+        && d.confidentiel is bool
+        && optStr(d, 'description', 800)
+        && optStr(d, 'referenceArchive', 100)
+        && optStr(d, 'dataUrl', 260000)
+        && optStr(d, 'uploadedByNom', 120)
+        && d.createdBy is string && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidFacture(d) {
+      return isCabinetMain(d)
+        && d.type in ['devis', 'facture', 'avoir']
+        && d.numero is string && d.numero.size() >= 1 && d.numero.size() <= 40
+        && d.clientId is string && isValidId(d.clientId)
+        && d.entrepriseId is string && isValidId(d.entrepriseId)
+        && optStr(d, 'contratId', 128)
+        && d.dateEmission is string && d.dateEmission.size() <= 20
+        && d.dateEcheance is string && d.dateEcheance.size() <= 20
+        && optStr(d, 'periode', 40)
+        && d.lignes is list && d.lignes.size() >= 1 && d.lignes.size() <= 40
+        && d.lignes[0] is map
+        && d.totalHT is number && d.totalHT >= 0
+        && d.tvaTaux is number && d.tvaTaux >= 0 && d.tvaTaux <= 100
+        && d.totalTVA is number && d.totalTVA >= 0
+        && d.timbreFiscal is number && d.timbreFiscal >= 0
+        && d.totalTTC is number && d.totalTTC >= 0
+        && d.montantPaye is number && d.montantPaye >= 0
+        && d.statut in ['brouillon', 'soumise', 'emise', 'partielle', 'payee', 'rejetee', 'annulee']
+        && d.modeFacturation in ['mensuelle', 'annuelle', 'prestation', 'forfait']
+        && optStr(d, 'validatedBy', 128)
+        && optStr(d, 'validatedByNom', 120)
+        && optStr(d, 'validatedAt', 30)
+        && optStr(d, 'motifRejet', 600)
+        && optStr(d, 'notes', 1000)
+        && optStr(d, 'factureRefId', 128)
+        && d.createdBy is string && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidReglement(d) {
+      return isCabinetMain(d)
+        && d.reference is string && d.reference.size() >= 1 && d.reference.size() <= 40
+        && d.clientId is string && isValidId(d.clientId)
+        && optStr(d, 'entrepriseId', 128)
+        && d.date is string && d.date.size() <= 20
+        && d.montant is number && d.montant > 0
+        && d.mode in ['especes', 'cheque', 'virement', 'cib_edahabia', 'autre']
+        && optStr(d, 'referencePaiement', 80)
+        && d.estAvance is bool
+        && d.affectations is list && d.affectations.size() <= 30
+        && (d.affectations.size() == 0 || d.affectations[0] is map)
+        && optStr(d, 'notes', 800)
+        && d.createdBy is string && d.createdBy.size() <= 128
+        && d.createdAt is timestamp;
+    }
+
+    function isValidAgendaEvent(d) {
+      return isCabinetMain(d)
+        && d.titre is string && d.titre.size() >= 1 && d.titre.size() <= 200
+        && d.type in ['rdv', 'rappel', 'echeance', 'reunion']
+        && d.date is string && d.date.size() <= 20
+        && optStr(d, 'heure', 10)
+        && optStr(d, 'clientId', 128)
+        && optStr(d, 'entrepriseId', 128)
+        && optStr(d, 'collaborateurId', 128)
+        && optStr(d, 'collaborateurNom', 120)
+        && optStr(d, 'description', 1000)
+        && d.statut in ['planifie', 'termine', 'annule']
+        && d.createdBy is string && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(d) {
+      return isCabinetMain(d)
+        && d.actorId == request.auth.uid
+        && d.actorNom is string && d.actorNom.size() >= 1 && d.actorNom.size() <= 120
+        && d.action is string && d.action.size() >= 1 && d.action.size() <= 80
+        && d.module is string && d.module.size() >= 1 && d.module.size() <= 40
+        && d.entityId is string && d.entityId.size() >= 1 && d.entityId.size() <= 128
+        && d.details is string && d.details.size() <= 1000
+        && d.createdAt == request.time;
+    }
+
+    // =========================================================
+    // Collection Match Blocks
+    // =========================================================
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // Team-visible profiles (non-PII)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isFirmMember());
+      allow list: if isFirmMember() && resource.data.cabinetId == 'main';
+      allow create: if isValidId(userId)
+        && isVerified()
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().keys().hasAll(['uid', 'cabinetId', 'displayName', 'role', 'active', 'lang', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'cabinetId', 'displayName', 'displayNameAr', 'role', 'jobTitle', 'initials', 'active', 'lang', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrappedAdmin() && userId == request.auth.uid)
+          || (userId == request.auth.uid && incoming().role == 'comptable' && incoming().active == true)
+          || isAdmin()
+        );
+      allow update: if isValidId(userId)
+        && isVerified()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().cabinetId == existing().cabinetId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'displayNameAr', 'role', 'jobTitle', 'initials', 'active', 'lang', 'updatedAt']))
+          || (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().active == existing().active
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'displayNameAr', 'jobTitle', 'initials', 'lang', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    // Isolated PII for users
+    match /usersPrivate/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isManager());
+      allow list: if isManager() && resource.data.uid is string;
+      allow create: if isValidId(userId)
+        && isVerified()
+        && isValidUserPrivate(incoming())
+        && incoming().uid == userId
+        && incoming().keys().hasAll(['uid', 'email', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'email', 'phone', 'address', 'updatedAt'])
+        && incoming().updatedAt == request.time
+        && (isOwner(userId) || isAdmin());
+      allow update: if isValidId(userId)
+        && isVerified()
+        && isValidUserPrivate(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (isOwner(userId) || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'address', 'updatedAt']);
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /settings/{cabinetId} {
+      allow get: if isValidId(cabinetId) && cabinetId == 'main' && isFirmMember();
+      allow list: if false;
+      allow create: if isValidId(cabinetId) && cabinetId == 'main'
+        && isAdmin()
+        && isValidCabinetSettings(incoming())
+        && incoming().keys().hasAll(['cabinetId', 'nomFr', 'nomAr', 'tvaDefaut', 'prefixeFacture', 'prochainNumFacture', 'exerciceActif', 'updatedAt'])
+        && incoming().keys().hasOnly(['cabinetId', 'nomFr', 'nomAr', 'adresseFr', 'adresseAr', 'telephone', 'email', 'nif', 'nis', 'rc', 'ai', 'tvaDefaut', 'prefixeFacture', 'prefixeDevis', 'prefixeAvoir', 'prochainNumFacture', 'exerciceActif', 'rib', 'demoSeeded', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(cabinetId) && cabinetId == 'main'
+        && isValidCabinetSettings(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['nomFr', 'nomAr', 'adresseFr', 'adresseAr', 'telephone', 'email', 'nif', 'nis', 'rc', 'ai', 'tvaDefaut', 'prefixeFacture', 'prefixeDevis', 'prefixeAvoir', 'prochainNumFacture', 'exerciceActif', 'rib', 'demoSeeded', 'updatedAt']))
+          || (isManager() && incoming().prochainNumFacture == existing().prochainNumFacture + 1 && incoming().diff(existing()).affectedKeys().hasOnly(['prochainNumFacture', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /clients/{clientId} {
+      allow get: if isValidId(clientId) && isFirmMember();
+      allow list: if isFirmMember() && resource.data.cabinetId == 'main';
+      allow create: if isValidId(clientId)
+        && isFirmMember()
+        && isValidClient(incoming())
+        && immutableCreateMeta(incoming())
+        && incoming().keys().hasAll(['cabinetId', 'code', 'type', 'nom', 'statut', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['cabinetId', 'code', 'type', 'nom', 'nomAr', 'nomCommercial', 'adresse', 'wilaya', 'telephone', 'email', 'representant', 'statut', 'observations', 'createdBy', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(clientId)
+        && isFirmMember()
+        && isValidClient(incoming())
+        && immutableUpdateMeta(incoming(), existing())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'type', 'nom', 'nomAr', 'nomCommercial', 'adresse', 'wilaya', 'telephone', 'email', 'representant', 'statut', 'observations', 'updatedAt']);
+      allow delete: if isValidId(clientId) && isManager();
+    }
+
+    match /clientEvents/{eventId} {
+      allow get: if isValidId(eventId) && isFirmMember();
+      allow list: if isFirmMember() && resource.data.cabinetId == 'main';
+      allow create: if isValidId(eventId)
+        && isFirmMember()
+        && isValidClientEvent(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsClient(incoming().clientId)
+        && incoming().keys().hasAll(['cabinetId', 'clientId', 'type', 'titre', 'date', 'createdBy', 'createdAt'])
+        && incoming().keys().hasOnly(['cabinetId', 'clientId', 'type', 'titre', 'details', 'date', 'auteurNom', 'createdBy', 'createdAt']);
+      allow update: if false;
+      allow delete: if isValidId(eventId) && isManager();
+    }
+
+    match /entreprises/{entrepriseId} {
+      allow get: if isValidId(entrepriseId) && isFirmMember();
+      allow list: if isFirmMember() && resource.data.cabinetId == 'main';
+      allow create: if isValidId(entrepriseId)
+        && isFirmMember()
+        && isValidEntreprise(incoming())
+        && immutableCreateMeta(incoming())
+        && existsClient(incoming().clientId)
+        && incoming().keys().hasAll(['cabinetId', 'clientId', 'raisonSociale', 'formeJuridique', 'regimeFiscal', 'statut', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['cabinetId', 'clientId', 'raisonSociale', 'raisonSocialeAr', 'formeJuridique', 'nomCommercial', 'nif', 'nis', 'rc', 'ai', 'adresseSiege', 'wilaya', 'activite', 'codeActivite', 'regimeFiscal', 'numCnas', 'numCasnos', 'effectif', 'dateDebutActivite', 'dateCloture', 'representant', 'telephone', 'statut', 'responsableId', 'createdBy', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(entrepriseId)
+        && isFirmMember()
+        && isValidEntreprise(incoming())
+        && immutableUpdateMeta(incoming(), existing())
+        && existsClient(incoming().clientId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['clientId', 'raisonSociale', 'raisonSocialeAr', 'formeJuridique', 'nomCommercial', 'nif', 'nis', 'rc', 'ai', 'adresseSiege', 'wilaya', 'activite', 'codeActivite', 'regimeFiscal', 'numCnas', 'numCasnos', 'effectif', 'dateDebutActivite', 'dateCloture', 'representant', 'telephone', 'statut', 'responsableId', 'updatedAt']);
+      allow delete: if isValidId(entrepriseId) && isManager();
+    }
+
+    match /dossiers/{dossierId} {
+      allow get: if isValidId(dossierId) && isFirmMember();
+      allow list: if isFirmMember() && resource.data.cabinetId == 'main';
+      allow create: if isValidId(dossierId)
+        && isFirmMember()
+        && isValidDossier(incoming())
+        && immutableCreateMeta(incoming())
+        && existsEntreprise(incoming().entrepriseId)
+        && incoming().keys().hasAll(['cabinetId', 'reference', 'entrepriseId', 'type', 'exercice', 'statut', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['cabinetId', 'reference', 'clientId', 'entrepriseId', 'type', 'exercice', 'libelle', 'responsableId', 'responsableNom', 'statut', 'notes', 'createdBy', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(dossierId)
+        && isFirmMember()
+        && isValidDossier(incoming())
+        && immutableUpdateMeta(incoming(), existing())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['reference', 'clientId', 'entrepriseId', 'type', 'exercice', 'libelle', 'responsableId', 'responsableNom', 'statut', 'notes', 'updatedAt']);
+      allow delete: if isValidId(dossierId) && isManager();
+    }
+
+    match /exercices/{exerciceId} {
+      allow get: if isValidId(exerciceId) && isFirmMember();
+      allow list: if isFirmMember() && resource.data.cabinetId == 'main';
+      allow create: if isValidId(exerciceId)
+        && isManager()
+        && isValidExercice(incoming())
+        && immutableCreateMeta(incoming())
+        && incoming().keys().hasAll(['cabinetId', 'annee', 'dateDebut', 'dateFin', 'statut', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['cabinetId', 'annee', 'dateDebut', 'dateFin', 'statut', 'createdBy', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(exerciceId)
+        && isManager()
+        && isValidExercice(incoming())
+        && immutableUpdateMeta(incoming(), existing())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['dateDebut', 'dateFin', 'statut', 'updatedAt']);
+      allow delete: if isValidId(exerciceId) && isAdmin();
+    }
+
+    match /contrats/{contratId} {
+      allow get: if isValidId(contratId) && isFirmMember();
+      allow list: if isFirmMember() && resource.data.cabinetId == 'main';
+      allow create: if isValidId(contratId)
+        && isFirmMember()
+        && isValidContrat(incoming())
+        && immutableCreateMeta(incoming())
+        && existsClient(incoming().clientId)
+        && existsEntreprise(incoming().entrepriseId)
+        && incoming().keys().hasAll(['cabinetId', 'reference', 'clientId', 'entrepriseId', 'dateDebut', 'periodicite', 'honorairesHT', 'prestations', 'statut', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['cabinetId', 'reference', 'clientId', 'entrepriseId', 'dateDebut', 'dateFin', 'periodicite', 'honorairesHT', 'tvaTaux', 'modalitesPaiement', 'prestations', 'statut', 'notes', 'createdBy', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(contratId)
+        && isFirmMember()
+        && isValidContrat(incoming())
+        && immutableUpdateMeta(incoming(), existing())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['reference', 'clientId', 'entrepriseId', 'dateDebut', 'dateFin', 'periodicite', 'honorairesHT', 'tvaTaux', 'modalitesPaiement', 'prestations', 'statut', 'notes', 'updatedAt']);
+      allow delete: if isValidId(contratId) && isManager();
+    }
+
+    match /modelesTaches/{modeleId} {
+      allow get: if isValidId(modeleId) && isFirmMember();
+      allow list: if isFirmMember() && resource.data.cabinetId == 'main';
+      allow create: if isValidId(modeleId)
+        && isManager()
+        && isValidModeleTache(incoming())
+        && immutableCreateMeta(incoming())
+        && incoming().keys().hasAll(['cabinetId', 'code', 'titreFr', 'titreAr', 'typeTravail', 'categorie', 'periodicite', 'jourEcheance', 'actif', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['cabinetId', 'code', 'titreFr', 'titreAr', 'typeTravail', 'categorie', 'periodicite', 'jourEcheance', 'regimeApplicable', 'actif', 'createdBy', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(modeleId)
+        && isManager()
+        && isValidModeleTache(incoming())
+        && immutableUpdateMeta(incoming(), existing())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'titreFr', 'titreAr', 'typeTravail', 'categorie', 'periodicite', 'jourEcheance', 'regimeApplicable', 'actif', 'updatedAt']);
+      allow delete: if isValidId(modeleId) && isAdmin();
+    }
+
+    match /taches/{tacheId} {
+      allow get: if isValidId(tacheId) && isFirmMember();
+      allow list: if isFirmMember() && resource.data.cabinetId == 'main';
+      allow create: if isValidId(tacheId)
+        && isFirmMember()
+        && isValidTache(incoming())
+        && immutableCreateMeta(incoming())
+        && existsEntreprise(incoming().entrepriseId)
+        && incoming().statut != 'validee'
+        && incoming().keys().hasAll(['cabinetId', 'reference', 'entrepriseId', 'titre', 'typeTravail', 'categorie', 'periode', 'dateLimite', 'priorite', 'statut', 'origine', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['cabinetId', 'reference', 'entrepriseId', 'dossierId', 'contratId', 'titre', 'typeTravail', 'categorie', 'periode', 'dateLimite', 'assigneeId', 'assigneeNom', 'priorite', 'statut', 'origine', 'observations', 'commentaireValidation', 'submittedAt', 'validatedBy', 'validatedByNom', 'validatedAt', 'montantDeclaration', 'createdBy', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(tacheId)
+        && isFirmMember()
+        && isValidTache(incoming())
+        && immutableUpdateMeta(incoming(), existing())
+        && (
+          // Tier 1: Manager / Admin can validate, reject, reopen or edit any task
+          (isManager() && incoming().diff(existing()).affectedKeys().hasOnly(['titre', 'typeTravail', 'categorie', 'periode', 'dateLimite', 'assigneeId', 'assigneeNom', 'priorite', 'statut', 'observations', 'commentaireValidation', 'submittedAt', 'validatedBy', 'validatedByNom', 'validatedAt', 'montantDeclaration', 'dossierId', 'updatedAt']))
+          // Tier 2: Standard collaborator can progress non-validated task up to 'a_valider'
+          || (existing().statut != 'validee'
+            && existing().statut != 'annulee'
+            && incoming().statut in ['a_faire', 'en_cours', 'en_attente', 'a_valider', 'a_corriger']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['statut', 'observations', 'submittedAt', 'montantDeclaration', 'updatedAt']))
+        );
+      allow delete: if isValidId(tacheId) && isManager() && existing().statut != 'validee';
+    }
+
+    match /piecesAttendues/{pieceId} {
+      allow get: if isValidId(pieceId) && isFirmMember();
+      allow list: if isFirmMember() && resource.data.cabinetId == 'main';
+      allow create: if isValidId(pieceId)
+        && isFirmMember()
+        && isValidPieceAttendue(incoming())
+        && immutableCreateMeta(incoming())
+        && existsEntreprise(incoming().entrepriseId)
+        && incoming().keys().hasAll(['cabinetId', 'entrepriseId', 'periode', 'categorie', 'libelle', 'statut', 'relancesCount', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['cabinetId', 'entrepriseId', 'dossierId', 'periode', 'categorie', 'libelle', 'statut', 'dateReception', 'recuParNom', 'relancesCount', 'derniereRelance', 'notes', 'createdBy', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(pieceId)
+        && isFirmMember()
+        && isValidPieceAttendue(incoming())
+        && immutableUpdateMeta(incoming(), existing())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['periode', 'categorie', 'libelle', 'statut', 'dateReception', 'recuParNom', 'relancesCount', 'derniereRelance', 'notes', 'dossierId', 'updatedAt']);
+      allow delete: if isValidId(pieceId) && isManager();
+    }
+
+    match /documents/{docId} {
+      allow get: if isValidId(docId) && isFirmMember() && (existing().confidentiel == false || isManager() || existing().createdBy == request.auth.uid);
+      allow list: if isFirmMember() && resource.data.cabinetId == 'main';
+      allow create: if isValidId(docId)
+        && isFirmMember()
+        && isValidDocument(incoming())
+        && immutableCreateMeta(incoming())
+        && existsEntreprise(incoming().entrepriseId)
+        && incoming().keys().hasAll(['cabinetId', 'entrepriseId', 'exercice', 'categorie', 'nom', 'nomFichier', 'tailleOctets', 'version', 'confidentiel', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['cabinetId', 'clientId', 'entrepriseId', 'dossierId', 'exercice', 'periode', 'categorie', 'nom', 'nomFichier', 'mimeType', 'tailleOctets', 'version', 'confidentiel', 'description', 'referenceArchive', 'dataUrl', 'uploadedByNom', 'createdBy', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(docId)
+        && isFirmMember()
+        && isValidDocument(incoming())
+        && immutableUpdateMeta(incoming(), existing())
+        && (isManager() || existing().createdBy == request.auth.uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nom', 'categorie', 'exercice', 'periode', 'confidentiel', 'description', 'referenceArchive', 'version', 'updatedAt']);
+      allow delete: if isValidId(docId) && isManager();
+    }
+
+    match /factures/{factureId} {
+      allow get: if isValidId(factureId) && isFirmMember();
+      allow list: if isFirmMember() && resource.data.cabinetId == 'main';
+      allow create: if isValidId(factureId)
+        && isFirmMember()
+        && isValidFacture(incoming())
+        && immutableCreateMeta(incoming())
+        && existsClient(incoming().clientId)
+        && existsEntreprise(incoming().entrepriseId)
+        && incoming().statut == 'brouillon'
+        && incoming().montantPaye == 0
+        && incoming().keys().hasAll(['cabinetId', 'type', 'numero', 'clientId', 'entrepriseId', 'dateEmission', 'dateEcheance', 'lignes', 'totalHT', 'tvaTaux', 'totalTVA', 'timbreFiscal', 'totalTTC', 'montantPaye', 'statut', 'modeFacturation', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['cabinetId', 'type', 'numero', 'clientId', 'entrepriseId', 'contratId', 'dateEmission', 'dateEcheance', 'periode', 'lignes', 'totalHT', 'tvaTaux', 'totalTVA', 'timbreFiscal', 'totalTTC', 'montantPaye', 'statut', 'modeFacturation', 'validatedBy', 'validatedByNom', 'validatedAt', 'motifRejet', 'notes', 'factureRefId', 'createdBy', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(factureId)
+        && isFirmMember()
+        && isValidFacture(incoming())
+        && immutableUpdateMeta(incoming(), existing())
+        && (
+          // Draft/rejected edits by firm member (cannot self-issue)
+          (existing().statut in ['brouillon', 'rejetee']
+            && incoming().statut in ['brouillon', 'soumise']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['numero', 'clientId', 'entrepriseId', 'contratId', 'dateEmission', 'dateEcheance', 'periode', 'lignes', 'totalHT', 'tvaTaux', 'totalTVA', 'timbreFiscal', 'totalTTC', 'statut', 'modeFacturation', 'notes', 'updatedAt']))
+          // Validation / Emission / Rejection by Manager or Admin
+          || (isManager()
+            && existing().statut in ['brouillon', 'soumise']
+            && incoming().statut in ['emise', 'rejetee', 'brouillon']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['numero', 'statut', 'validatedBy', 'validatedByNom', 'validatedAt', 'motifRejet', 'dateEmission', 'updatedAt']))
+          // Payment allocation update on issued invoices (only montantPaye & statut change)
+          || (existing().statut in ['emise', 'partielle']
+            && incoming().statut in ['partielle', 'payee']
+            && incoming().montantPaye >= existing().montantPaye
+            && incoming().montantPaye <= existing().totalTTC + 0.01
+            && incoming().diff(existing()).affectedKeys().hasOnly(['montantPaye', 'statut', 'updatedAt']))
+          // Admin controlled cancellation
+          || (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['statut', 'motifRejet', 'notes', 'updatedAt']))
+        );
+      allow delete: if isValidId(factureId) && isManager() && existing().statut in ['brouillon', 'rejetee'];
+    }
+
+    match /reglements/{reglementId} {
+      allow get: if isValidId(reglementId) && isFirmMember();
+      allow list: if isFirmMember() && resource.data.cabinetId == 'main';
+      allow create: if isValidId(reglementId)
+        && isFirmMember()
+        && isValidReglement(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsClient(incoming().clientId)
+        && incoming().keys().hasAll(['cabinetId', 'reference', 'clientId', 'date', 'montant', 'mode', 'estAvance', 'affectations', 'createdBy', 'createdAt'])
+        && incoming().keys().hasOnly(['cabinetId', 'reference', 'clientId', 'entrepriseId', 'date', 'montant', 'mode', 'referencePaiement', 'estAvance', 'affectations', 'notes', 'createdBy', 'createdAt']);
+      allow update: if false;
+      allow delete: if isValidId(reglementId) && isAdmin();
+    }
+
+    match /agenda/{eventId} {
+      allow get: if isValidId(eventId) && isFirmMember();
+      allow list: if isFirmMember() && resource.data.cabinetId == 'main';
+      allow create: if isValidId(eventId)
+        && isFirmMember()
+        && isValidAgendaEvent(incoming())
+        && immutableCreateMeta(incoming())
+        && incoming().keys().hasAll(['cabinetId', 'titre', 'type', 'date', 'statut', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['cabinetId', 'titre', 'type', 'date', 'heure', 'clientId', 'entrepriseId', 'collaborateurId', 'collaborateurNom', 'description', 'statut', 'createdBy', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(eventId)
+        && isFirmMember()
+        && isValidAgendaEvent(incoming())
+        && immutableUpdateMeta(incoming(), existing())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['titre', 'type', 'date', 'heure', 'clientId', 'entrepriseId', 'collaborateurId', 'collaborateurNom', 'description', 'statut', 'updatedAt']);
+      allow delete: if isValidId(eventId) && isFirmMember();
+    }
+
+    // Immutable append-only audit log
+    match /journalAudit/{logId} {
+      allow get: if isValidId(logId) && isManager();
+      allow list: if isManager() && resource.data.cabinetId == 'main';
+      allow create: if isValidId(logId)
+        && isFirmMember()
+        && isValidAuditLog(incoming())
+        && incoming().keys().hasAll(['cabinetId', 'actorId', 'actorNom', 'action', 'module', 'entityId', 'details', 'createdAt'])
+        && incoming().keys().hasOnly(['cabinetId', 'actorId', 'actorNom', 'action', 'module', 'entityId', 'details', 'createdAt']);
+      allow update, delete: if false;
+    }
+  }
+}

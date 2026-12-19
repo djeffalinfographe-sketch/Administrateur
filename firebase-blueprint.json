@@ -1,0 +1,471 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil collaborateur non sensible visible par l'équipe du cabinet.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cabinetId": { "type": "string", "enum": ["main"] },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "displayNameAr": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "chef_bureau", "comptable", "secretariat"] },
+        "jobTitle": { "type": "string", "maxLength": 100 },
+        "initials": { "type": "string", "maxLength": 6 },
+        "active": { "type": "boolean" },
+        "lang": { "type": "string", "enum": ["fr", "ar"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "cabinetId", "displayName", "role", "active", "lang", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Informations personnelles (PII) isolées du profil d'équipe.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "CabinetSettings": {
+      "title": "CabinetSettings",
+      "description": "Paramètres généraux du cabinet comptable (un seul document 'main').",
+      "type": "object",
+      "properties": {
+        "cabinetId": { "type": "string", "enum": ["main"] },
+        "nomFr": { "type": "string", "maxLength": 160 },
+        "nomAr": { "type": "string", "maxLength": 160 },
+        "adresseFr": { "type": "string", "maxLength": 300 },
+        "adresseAr": { "type": "string", "maxLength": 300 },
+        "telephone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "nif": { "type": "string", "maxLength": 30 },
+        "nis": { "type": "string", "maxLength": 30 },
+        "rc": { "type": "string", "maxLength": 40 },
+        "ai": { "type": "string", "maxLength": 30 },
+        "tvaDefaut": { "type": "number" },
+        "prefixeFacture": { "type": "string", "maxLength": 20 },
+        "prefixeDevis": { "type": "string", "maxLength": 20 },
+        "prefixeAvoir": { "type": "string", "maxLength": 20 },
+        "prochainNumFacture": { "type": "integer" },
+        "exerciceActif": { "type": "string", "maxLength": 10 },
+        "rib": { "type": "string", "maxLength": 60 },
+        "demoSeeded": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cabinetId", "nomFr", "nomAr", "tvaDefaut", "prefixeFacture", "prochainNumFacture", "exerciceActif", "updatedAt"]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "Fiche client (personne physique ou morale) distincte des entreprises.",
+      "type": "object",
+      "properties": {
+        "cabinetId": { "type": "string", "enum": ["main"] },
+        "code": { "type": "string", "maxLength": 32 },
+        "type": { "type": "string", "enum": ["physique", "morale"] },
+        "nom": { "type": "string", "maxLength": 160 },
+        "nomAr": { "type": "string", "maxLength": 160 },
+        "nomCommercial": { "type": "string", "maxLength": 160 },
+        "adresse": { "type": "string", "maxLength": 300 },
+        "wilaya": { "type": "string", "maxLength": 80 },
+        "telephone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "representant": { "type": "string", "maxLength": 140 },
+        "statut": { "type": "string", "enum": ["prospect", "actif", "suspendu", "archive"] },
+        "observations": { "type": "string", "maxLength": 1200 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cabinetId", "code", "type", "nom", "statut", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ClientEvent": {
+      "title": "ClientEvent",
+      "description": "Historique des relations clients (appels, RDV, relances, courriers).",
+      "type": "object",
+      "properties": {
+        "cabinetId": { "type": "string", "enum": ["main"] },
+        "clientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["appel", "rdv", "demande_doc", "reclamation", "relance", "courrier", "note"] },
+        "titre": { "type": "string", "maxLength": 200 },
+        "details": { "type": "string", "maxLength": 1500 },
+        "date": { "type": "string", "maxLength": 30 },
+        "auteurNom": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cabinetId", "clientId", "type", "titre", "date", "createdBy", "createdAt"]
+    },
+    "Entreprise": {
+      "title": "Entreprise",
+      "description": "Entité juridique et fiscale suivie par le cabinet.",
+      "type": "object",
+      "properties": {
+        "cabinetId": { "type": "string", "enum": ["main"] },
+        "clientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "raisonSociale": { "type": "string", "maxLength": 180 },
+        "raisonSocialeAr": { "type": "string", "maxLength": 180 },
+        "formeJuridique": { "type": "string", "enum": ["EURL", "SARL", "SPA", "SNC", "PP", "AE", "AUTRE"] },
+        "nomCommercial": { "type": "string", "maxLength": 160 },
+        "nif": { "type": "string", "maxLength": 30 },
+        "nis": { "type": "string", "maxLength": 30 },
+        "rc": { "type": "string", "maxLength": 40 },
+        "ai": { "type": "string", "maxLength": 30 },
+        "adresseSiege": { "type": "string", "maxLength": 300 },
+        "wilaya": { "type": "string", "maxLength": 80 },
+        "activite": { "type": "string", "maxLength": 200 },
+        "codeActivite": { "type": "string", "maxLength": 30 },
+        "regimeFiscal": { "type": "string", "enum": ["reel", "ifu", "simplifie", "non_soumis"] },
+        "numCnas": { "type": "string", "maxLength": 40 },
+        "numCasnos": { "type": "string", "maxLength": 40 },
+        "effectif": { "type": "integer" },
+        "dateDebutActivite": { "type": "string", "maxLength": 20 },
+        "dateCloture": { "type": "string", "maxLength": 20 },
+        "representant": { "type": "string", "maxLength": 140 },
+        "telephone": { "type": "string", "maxLength": 40 },
+        "statut": { "type": "string", "enum": ["active", "en_creation", "en_sommeil", "radiee"] },
+        "responsableId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cabinetId", "clientId", "raisonSociale", "formeJuridique", "regimeFiscal", "statut", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Dossier": {
+      "title": "Dossier",
+      "description": "Dossier comptable, fiscal, social ou juridique par entreprise et exercice.",
+      "type": "object",
+      "properties": {
+        "cabinetId": { "type": "string", "enum": ["main"] },
+        "reference": { "type": "string", "maxLength": 40 },
+        "clientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entrepriseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["comptable", "fiscal", "social", "juridique", "specifique"] },
+        "exercice": { "type": "string", "maxLength": 10 },
+        "libelle": { "type": "string", "maxLength": 180 },
+        "responsableId": { "type": "string", "maxLength": 128 },
+        "responsableNom": { "type": "string", "maxLength": 120 },
+        "statut": { "type": "string", "enum": ["ouvert", "en_cours", "cloture", "archive"] },
+        "notes": { "type": "string", "maxLength": 1200 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cabinetId", "reference", "entrepriseId", "type", "exercice", "statut", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Exercice": {
+      "title": "Exercice",
+      "description": "Exercice comptable géré séparément par le cabinet.",
+      "type": "object",
+      "properties": {
+        "cabinetId": { "type": "string", "enum": ["main"] },
+        "annee": { "type": "string", "maxLength": 10 },
+        "dateDebut": { "type": "string", "maxLength": 20 },
+        "dateFin": { "type": "string", "maxLength": 20 },
+        "statut": { "type": "string", "enum": ["ouvert", "cloture"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cabinetId", "annee", "dateDebut", "dateFin", "statut", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Contrat": {
+      "title": "Contrat",
+      "description": "Contrat de mission entre le cabinet, un client et une entreprise.",
+      "type": "object",
+      "properties": {
+        "cabinetId": { "type": "string", "enum": ["main"] },
+        "reference": { "type": "string", "maxLength": 40 },
+        "clientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entrepriseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateDebut": { "type": "string", "maxLength": 20 },
+        "dateFin": { "type": "string", "maxLength": 20 },
+        "periodicite": { "type": "string", "enum": ["mensuelle", "trimestrielle", "annuelle", "prestation", "forfait"] },
+        "honorairesHT": { "type": "number" },
+        "tvaTaux": { "type": "number" },
+        "modalitesPaiement": { "type": "string", "maxLength": 200 },
+        "prestations": { "type": "array" },
+        "statut": { "type": "string", "enum": ["actif", "suspendu", "termine", "resilie"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cabinetId", "reference", "clientId", "entrepriseId", "dateDebut", "periodicite", "honorairesHT", "prestations", "statut", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ModeleTache": {
+      "title": "ModeleTache",
+      "description": "Modèle de tâche récurrente paramétrable pour génération automatique.",
+      "type": "object",
+      "properties": {
+        "cabinetId": { "type": "string", "enum": ["main"] },
+        "code": { "type": "string", "maxLength": 30 },
+        "titreFr": { "type": "string", "maxLength": 160 },
+        "titreAr": { "type": "string", "maxLength": 160 },
+        "typeTravail": { "type": "string", "enum": ["G50", "TVA", "IBS", "IRG", "IFU", "CNAS", "CASNOS", "DAS", "BILAN", "PAIE", "COMPTA", "JURIDIQUE", "AUTRE"] },
+        "categorie": { "type": "string", "enum": ["fiscal", "social", "comptable", "juridique", "administratif"] },
+        "periodicite": { "type": "string", "enum": ["mensuelle", "trimestrielle", "annuelle", "ponctuelle"] },
+        "jourEcheance": { "type": "integer" },
+        "regimeApplicable": { "type": "string", "enum": ["tous", "reel", "ifu", "simplifie"] },
+        "actif": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cabinetId", "code", "titreFr", "titreAr", "typeTravail", "categorie", "periodicite", "jourEcheance", "actif", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Tache": {
+      "title": "Tache",
+      "description": "Travail comptable, fiscal, social ou administratif avec workflow de validation.",
+      "type": "object",
+      "properties": {
+        "cabinetId": { "type": "string", "enum": ["main"] },
+        "reference": { "type": "string", "maxLength": 40 },
+        "entrepriseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dossierId": { "type": "string", "maxLength": 128 },
+        "contratId": { "type": "string", "maxLength": 128 },
+        "titre": { "type": "string", "maxLength": 200 },
+        "typeTravail": { "type": "string", "enum": ["G50", "TVA", "IBS", "IRG", "IFU", "CNAS", "CASNOS", "DAS", "BILAN", "PAIE", "COMPTA", "JURIDIQUE", "RELANCE", "DOCUMENTS", "AUTRE"] },
+        "categorie": { "type": "string", "enum": ["fiscal", "social", "comptable", "juridique", "administratif"] },
+        "periode": { "type": "string", "maxLength": 30 },
+        "dateLimite": { "type": "string", "maxLength": 20 },
+        "assigneeId": { "type": "string", "maxLength": 128 },
+        "assigneeNom": { "type": "string", "maxLength": 120 },
+        "priorite": { "type": "string", "enum": ["basse", "normale", "haute", "urgente"] },
+        "statut": { "type": "string", "enum": ["a_faire", "en_cours", "en_attente", "a_valider", "a_corriger", "validee", "annulee"] },
+        "origine": { "type": "string", "enum": ["manuelle", "automatique"] },
+        "observations": { "type": "string", "maxLength": 2000 },
+        "commentaireValidation": { "type": "string", "maxLength": 1000 },
+        "submittedAt": { "type": "string", "maxLength": 30 },
+        "validatedBy": { "type": "string", "maxLength": 128 },
+        "validatedByNom": { "type": "string", "maxLength": 120 },
+        "validatedAt": { "type": "string", "maxLength": 30 },
+        "montantDeclaration": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cabinetId", "reference", "entrepriseId", "titre", "typeTravail", "categorie", "periode", "dateLimite", "priorite", "statut", "origine", "createdBy", "createdAt", "updatedAt"]
+    },
+    "PieceAttendue": {
+      "title": "PieceAttendue",
+      "description": "Suivi des pièces reçues, manquantes, incomplètes ou à vérifier.",
+      "type": "object",
+      "properties": {
+        "cabinetId": { "type": "string", "enum": ["main"] },
+        "entrepriseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dossierId": { "type": "string", "maxLength": 128 },
+        "periode": { "type": "string", "maxLength": 30 },
+        "categorie": { "type": "string", "enum": ["factures_achat", "factures_vente", "releves_bancaires", "justificatifs", "social", "fiscal", "administratif"] },
+        "libelle": { "type": "string", "maxLength": 200 },
+        "statut": { "type": "string", "enum": ["manquant", "incomplet", "a_verifier", "recu"] },
+        "dateReception": { "type": "string", "maxLength": 20 },
+        "recuParNom": { "type": "string", "maxLength": 120 },
+        "relancesCount": { "type": "integer" },
+        "derniereRelance": { "type": "string", "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 800 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cabinetId", "entrepriseId", "periode", "categorie", "libelle", "statut", "relancesCount", "createdBy", "createdAt", "updatedAt"]
+    },
+    "DocumentRecord": {
+      "title": "DocumentRecord",
+      "description": "Index et archivage documentaire du cabinet.",
+      "type": "object",
+      "properties": {
+        "cabinetId": { "type": "string", "enum": ["main"] },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "entrepriseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dossierId": { "type": "string", "maxLength": 128 },
+        "exercice": { "type": "string", "maxLength": 10 },
+        "periode": { "type": "string", "maxLength": 30 },
+        "categorie": { "type": "string", "enum": ["comptable", "fiscal", "social", "juridique", "contrat", "facture", "administratif", "autre"] },
+        "nom": { "type": "string", "maxLength": 200 },
+        "nomFichier": { "type": "string", "maxLength": 200 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "tailleOctets": { "type": "integer" },
+        "version": { "type": "integer" },
+        "confidentiel": { "type": "boolean" },
+        "description": { "type": "string", "maxLength": 800 },
+        "referenceArchive": { "type": "string", "maxLength": 100 },
+        "dataUrl": { "type": "string", "maxLength": 260000 },
+        "uploadedByNom": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cabinetId", "entrepriseId", "exercice", "categorie", "nom", "nomFichier", "tailleOctets", "version", "confidentiel", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Facture": {
+      "title": "Facture",
+      "description": "Devis, facture ou avoir du cabinet avec circuit de validation et verrouillage d'émission.",
+      "type": "object",
+      "properties": {
+        "cabinetId": { "type": "string", "enum": ["main"] },
+        "type": { "type": "string", "enum": ["devis", "facture", "avoir"] },
+        "numero": { "type": "string", "maxLength": 40 },
+        "clientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entrepriseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contratId": { "type": "string", "maxLength": 128 },
+        "dateEmission": { "type": "string", "maxLength": 20 },
+        "dateEcheance": { "type": "string", "maxLength": 20 },
+        "periode": { "type": "string", "maxLength": 40 },
+        "lignes": { "type": "array" },
+        "totalHT": { "type": "number" },
+        "tvaTaux": { "type": "number" },
+        "totalTVA": { "type": "number" },
+        "timbreFiscal": { "type": "number" },
+        "totalTTC": { "type": "number" },
+        "montantPaye": { "type": "number" },
+        "statut": { "type": "string", "enum": ["brouillon", "soumise", "emise", "partielle", "payee", "rejetee", "annulee"] },
+        "modeFacturation": { "type": "string", "enum": ["mensuelle", "annuelle", "prestation", "forfait"] },
+        "validatedBy": { "type": "string", "maxLength": 128 },
+        "validatedByNom": { "type": "string", "maxLength": 120 },
+        "validatedAt": { "type": "string", "maxLength": 30 },
+        "motifRejet": { "type": "string", "maxLength": 600 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "factureRefId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cabinetId", "type", "numero", "clientId", "entrepriseId", "dateEmission", "dateEcheance", "lignes", "totalHT", "tvaTaux", "totalTVA", "timbreFiscal", "totalTTC", "montantPaye", "statut", "modeFacturation", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Reglement": {
+      "title": "Reglement",
+      "description": "Encaissement client (total, partiel, multi-factures ou avance).",
+      "type": "object",
+      "properties": {
+        "cabinetId": { "type": "string", "enum": ["main"] },
+        "reference": { "type": "string", "maxLength": 40 },
+        "clientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entrepriseId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 20 },
+        "montant": { "type": "number" },
+        "mode": { "type": "string", "enum": ["especes", "cheque", "virement", "cib_edahabia", "autre"] },
+        "referencePaiement": { "type": "string", "maxLength": 80 },
+        "estAvance": { "type": "boolean" },
+        "affectations": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 800 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cabinetId", "reference", "clientId", "date", "montant", "mode", "estAvance", "affectations", "createdBy", "createdAt"]
+    },
+    "AgendaEvent": {
+      "title": "AgendaEvent",
+      "description": "Rendez-vous client, rappel interne ou échéance personnalisée.",
+      "type": "object",
+      "properties": {
+        "cabinetId": { "type": "string", "enum": ["main"] },
+        "titre": { "type": "string", "maxLength": 200 },
+        "type": { "type": "string", "enum": ["rdv", "rappel", "echeance", "reunion"] },
+        "date": { "type": "string", "maxLength": 20 },
+        "heure": { "type": "string", "maxLength": 10 },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "entrepriseId": { "type": "string", "maxLength": 128 },
+        "collaborateurId": { "type": "string", "maxLength": 128 },
+        "collaborateurNom": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "statut": { "type": "string", "enum": ["planifie", "termine", "annule"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cabinetId", "titre", "type", "date", "statut", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Journal d'audit immuable des opérations sensibles.",
+      "type": "object",
+      "properties": {
+        "cabinetId": { "type": "string", "enum": ["main"] },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorNom": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "maxLength": 80 },
+        "module": { "type": "string", "maxLength": 40 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cabinetId", "actorId", "actorNom", "action", "module", "entityId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profils collaborateurs non sensibles"
+    },
+    "/usersPrivate/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "PII isolées des utilisateurs"
+    },
+    "/settings/{cabinetId}": {
+      "schema": { "$ref": "#/entities/CabinetSettings" },
+      "description": "Paramètres généraux du cabinet"
+    },
+    "/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/Client" },
+      "description": "Clients du cabinet"
+    },
+    "/clientEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/ClientEvent" },
+      "description": "Historique des relations clients"
+    },
+    "/entreprises/{entrepriseId}": {
+      "schema": { "$ref": "#/entities/Entreprise" },
+      "description": "Entreprises suivies"
+    },
+    "/dossiers/{dossierId}": {
+      "schema": { "$ref": "#/entities/Dossier" },
+      "description": "Dossiers comptables, fiscaux, sociaux, juridiques"
+    },
+    "/exercices/{exerciceId}": {
+      "schema": { "$ref": "#/entities/Exercice" },
+      "description": "Exercices comptables"
+    },
+    "/contrats/{contratId}": {
+      "schema": { "$ref": "#/entities/Contrat" },
+      "description": "Contrats de mission et prestations"
+    },
+    "/modelesTaches/{modeleId}": {
+      "schema": { "$ref": "#/entities/ModeleTache" },
+      "description": "Modèles de tâches récurrentes"
+    },
+    "/taches/{tacheId}": {
+      "schema": { "$ref": "#/entities/Tache" },
+      "description": "Travaux et tâches avec validation"
+    },
+    "/piecesAttendues/{pieceId}": {
+      "schema": { "$ref": "#/entities/PieceAttendue" },
+      "description": "Pièces manquantes et reçues"
+    },
+    "/documents/{docId}": {
+      "schema": { "$ref": "#/entities/DocumentRecord" },
+      "description": "Archives documentaires"
+    },
+    "/factures/{factureId}": {
+      "schema": { "$ref": "#/entities/Facture" },
+      "description": "Devis, factures et avoirs"
+    },
+    "/reglements/{reglementId}": {
+      "schema": { "$ref": "#/entities/Reglement" },
+      "description": "Encaissements et avances clients"
+    },
+    "/agenda/{eventId}": {
+      "schema": { "$ref": "#/entities/AgendaEvent" },
+      "description": "Rendez-vous et rappels"
+    },
+    "/journalAudit/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Journal d'audit immuable"
+    }
+  }
+}

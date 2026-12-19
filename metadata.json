@@ -1,0 +1,6 @@
+{
+  "name": "Gestion Cabinet Pro",
+  "description": "Logiciel bilingue (Français / Arabe) de gestion complète pour cabinet comptable en Algérie — clients, entreprises, dossiers, travaux, fiscalité, social, contrats, facturation, trésorerie et documents.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
